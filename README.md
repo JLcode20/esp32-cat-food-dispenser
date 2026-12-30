@@ -9,10 +9,10 @@ BLE-controlled cat food dispenser firmware for the **ESP32-C3 SuperMini**, built
 ## Features
 
 - **BLE Control (NimBLE)**: Advertises as `CatDispenser-BLE` with read/notify telemetry and JSON command writes (MTU 512, TX power +9 dBm).
-- **Non-blocking Servo State Machine**: Smooth stepped motion (`5°` every `10 ms`) across `IDLE → OPENING → HOLDING → CLOSING`, with:
-  - Mid-hold anti-jam jiggle (`8°` back and forth for holds ≥ `350 ms`) to break up bridged kibble.
-  - Automatic PWM detach `500 ms` after returning to idle to prevent hum and overheating.
-  - Configurable closed angle, open angle, and default open duration saved in NVS (`catfeeder`).
+- **Non-blocking Servo State Machine**: Fast-snap multi-swing knocking cycle (`open → closed → open → ... → closed`) to break up bridged kibble:
+  - Snaps directly to `openAngle` and holds for `durationMs` **per swing**, then snaps to `closedAngle` and pauses `250 ms` between swings.
+  - Automatic PWM detach `500 ms` after all swings finish and return to idle to prevent hum and overheating.
+  - Configurable closed angle, open angle, default open duration, and swing count (`swings`) saved in NVS (`catfeeder`).
 - **Feeding Scheduler**: Up to `10` daily schedules (`HH:MM`, `durationMs`, enabled flag) persisted in NVS (`catsched`), synced against phone epoch time and timezone offset (defaults to `UTC+8`).
 - **Feed History**: Tracks the latest `10` dispense events (manual, scheduled, and test swings) in memory and notifies connected BLE clients.
 - **Status LED Indicator**: Reports clock sync and BLE connection state using the built-in LED.
@@ -83,9 +83,10 @@ Defined in [include/config.h](include/config.h):
 | BLE Device Name | `CatDispenser-BLE` | — |
 | `SERVO_CLOSED_ANGLE` | `0°` | `0–180°` |
 | `SERVO_OPEN_ANGLE` | `135°` | `0–180°` (~28.3 mm rack-and-pinion stroke) |
-| `DEFAULT_OPEN_MS` | `600 ms` | `100–10000 ms` |
-| `SERVO_JIGGLE_DEG` | `8°` | Applied when duration ≥ `350 ms` |
-| `SERVO_IDLE_DETACH_MS` | `500 ms` | — |
+| `DEFAULT_OPEN_MS` | `600 ms` | `100–10000 ms` (per swing) |
+| `DEFAULT_SWINGS` | `2` | `1–10` (`MAX_SWINGS`) |
+| `SERVO_CLOSE_SETTLE_MS` | `250 ms` | Pause at `closedAngle` between swings |
+| `SERVO_IDLE_DETACH_MS` | `500 ms` | Detaches after final swing completes |
 | `MAX_SCHEDULES` | `10` | Persisted in NVS |
 | `MAX_HISTORY` | `10` | Stored in RAM only |
 
@@ -116,6 +117,7 @@ Pushed on connect, on servo/history state changes, and every `1000 ms` while con
   "closed": 0,
   "open": 135,
   "defaultMs": 600,
+  "swings": 2,
   "next": "07:00"
 }
 ```
@@ -137,9 +139,9 @@ All durations (`durationMs`, `defaultMs`) are clamped to `100–10000 ms` (`0` f
 
 | Command | Payload |
 |---|---|
-| Manual feed | `{"cmd":"feed","durationMs":600}` (`durationMs` optional) |
-| Test swing (does not save calibration) | `{"cmd":"test_swing","closed":0,"open":135,"durationMs":600}` (fields optional) |
-| Save calibration to NVS | `{"cmd":"set_calibration","closed":0,"open":135,"defaultMs":600}` (fields optional) |
+| Manual feed | `{"cmd":"feed","durationMs":600,"swings":2}` (fields optional) |
+| Test swing (does not save calibration) | `{"cmd":"test_swing","closed":0,"open":135,"durationMs":600,"swings":2}` (fields optional) |
+| Save calibration to NVS | `{"cmd":"set_calibration","closed":0,"open":135,"defaultMs":600,"swings":2}` (fields optional) |
 | Add schedule | `{"cmd":"add_schedule","hour":7,"minute":30,"durationMs":600}` |
 | Toggle schedule | `{"cmd":"toggle_schedule","id":1,"enabled":false}` |
 | Delete schedule | `{"cmd":"delete_schedule","id":1}` |

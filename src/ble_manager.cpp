@@ -252,8 +252,9 @@ void BleManager::processCommand(const std::string& payload) {
         const uint16_t fallback = _servo.getDefaultDurationMs();
         const uint16_t rawDuration = doc["durationMs"] | fallback;
         const uint16_t effectiveDuration = clampDurationMs(rawDuration, fallback);
+        const uint8_t swings = doc["swings"] | 0;
 
-        if (_servo.triggerFeed(effectiveDuration, "Manual")) {
+        if (_servo.triggerFeed(effectiveDuration, "Manual", swings)) {
             _scheduler.recordEvent("Manual", effectiveDuration);
             refreshStatus(true);
             refreshHistory(true);
@@ -264,8 +265,9 @@ void BleManager::processCommand(const std::string& payload) {
         const uint16_t fallback = _servo.getDefaultDurationMs();
         const uint16_t rawDuration = doc["durationMs"] | fallback;
         const uint16_t effectiveDuration = clampDurationMs(rawDuration, fallback);
+        const uint8_t swings = doc["swings"] | 0;
 
-        if (_servo.testSwing(closed, open, effectiveDuration)) {
+        if (_servo.testSwing(closed, open, effectiveDuration, swings)) {
             _scheduler.recordEvent("Test", effectiveDuration);
             refreshStatus(true);
             refreshHistory(true);
@@ -276,8 +278,9 @@ void BleManager::processCommand(const std::string& payload) {
         const uint16_t fallback = _servo.getDefaultDurationMs();
         const uint16_t rawDefault = doc["defaultMs"] | fallback;
         const uint16_t defaultMs = clampDurationMs(rawDefault, fallback);
+        const uint8_t swings = doc["swings"] | 0;
 
-        _servo.setCalibration(closed, open, defaultMs);
+        _servo.setCalibration(closed, open, defaultMs, swings);
         refreshStatus(true);
     } else if (std::strcmp(cmd, "add_schedule") == 0) {
         uint8_t hour = doc["hour"] | 0;
@@ -324,6 +327,7 @@ void BleManager::refreshStatus(bool notify) {
     doc["closed"] = _servo.getClosedAngle();
     doc["open"] = _servo.getOpenAngle();
     doc["defaultMs"] = _servo.getDefaultDurationMs();
+    doc["swings"] = _servo.getDefaultSwings();
     doc["next"] = _scheduler.getNextScheduleLabel();
 
     std::string payload;

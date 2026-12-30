@@ -20,7 +20,9 @@ constexpr int STATUS_LED_PIN = 8;  // Built-in blue LED (active-low on most Supe
 constexpr int SERVO_CLOSED_ANGLE = 0;
 constexpr int SERVO_OPEN_ANGLE = 135;
 constexpr uint16_t DEFAULT_OPEN_MS = 600;
-constexpr int SERVO_JIGGLE_DEG = 8;
+constexpr uint8_t DEFAULT_SWINGS = 2;
+constexpr uint8_t MAX_SWINGS = 10;
+constexpr unsigned long SERVO_CLOSE_SETTLE_MS = 250;
 constexpr unsigned long SERVO_IDLE_DETACH_MS = 500;
 
 // Limits

@@ -16,21 +16,21 @@ public:
     void begin();
     void update();
 
-    bool triggerFeed(uint16_t durationMs, const char* source = "Manual");
-    bool testSwing(int closedAngle, int openAngle, uint16_t durationMs);
+    bool triggerFeed(uint16_t durationMs, const char* source = "Manual", uint8_t swings = 0);
+    bool testSwing(int closedAngle, int openAngle, uint16_t durationMs, uint8_t swings = 0);
     bool isBusy() const;
 
     int getClosedAngle() const;
     int getOpenAngle() const;
     uint16_t getDefaultDurationMs() const;
-    void setCalibration(int closedAngle, int openAngle, uint16_t defaultDurationMs);
+    uint8_t getDefaultSwings() const;
+    void setCalibration(int closedAngle, int openAngle, uint16_t defaultDurationMs, uint8_t defaultSwings = 0);
 
     const char* getStateString() const;
     bool consumeStateChanged();
 
 private:
-    bool startCycle(int closedAngle, int openAngle, uint16_t durationMs, bool snapToClosed);
-    bool stepToward(int targetAngle);
+    bool startCycle(int closedAngle, int openAngle, uint16_t durationMs, uint8_t swings);
     void setState(ServoState nextState);
     void loadCalibration();
     void saveCalibration();
@@ -44,14 +44,15 @@ private:
     int _closedAngle = 0;
     int _openAngle = 135;
     uint16_t _defaultDurationMs = 600;
+    uint8_t _defaultSwings = 2;
 
     int _activeClosedAngle = 0;
     int _activeOpenAngle = 135;
 
     int _currentAngle = 0;
     uint16_t _activeDurationMs = 600;
+    uint8_t _targetSwings = 2;
+    uint8_t _completedSwings = 0;
     unsigned long _stateStartMs = 0;
-    unsigned long _lastStepMs = 0;
     unsigned long _closedAtMs = 0;
-    bool _jiggleDone = false;
 };

@@ -3,8 +3,6 @@
 
 namespace {
 constexpr const char* PREFS_NAMESPACE = "catfeeder";
-constexpr unsigned long STEP_INTERVAL_MS = 10;
-constexpr int STEP_DEGREES = 5;
 }
 
 void ServoController::begin() {
@@ -21,8 +19,8 @@ void ServoController::begin() {
     _stateChanged = false;
     _closedAtMs = millis();
 
-    Serial.printf("[Servo] Initialized on GPIO %d (closed=%d, open=%d, defaultMs=%u)\n",
-                  SERVO_PIN, _closedAngle, _openAngle, _defaultDurationMs);
+    Serial.printf("[Servo] Initialized on GPIO %d (closed=%d, open=%d, defaultMs=%u, swings=%u)\n",
+                  SERVO_PIN, _closedAngle, _openAngle, _defaultDurationMs, _defaultSwings);
 }
 
 void ServoController::update() {
@@ -37,111 +35,91 @@ void ServoController::update() {
             break;
 
         case ServoState::OPENING:
-            if (now - _lastStepMs >= STEP_INTERVAL_MS) {
-                _lastStepMs = now;
-                if (stepToward(_activeOpenAngle)) {
-                    setState(ServoState::HOLDING);
-                    _stateStartMs = now;
-                    _jiggleDone = false;
-                }
-            }
+            // Fast-snap mode starts directly in HOLDING.
+            setState(ServoState::HOLDING);
+            _stateStartMs = now;
             break;
 
-        case ServoState::HOLDING: {
-            unsigned long elapsed = now - _stateStartMs;
-            // Anti-jam jiggle mid-hold to break up bridged kibble before closing
-            if (!_jiggleDone && _activeDurationMs >= 350 && elapsed >= (_activeDurationMs / 3)) {
-                int jiggleAngle = (_activeOpenAngle > _activeClosedAngle)
-                                      ? max(_activeClosedAngle, _activeOpenAngle - SERVO_JIGGLE_DEG)
-                                      : min(_activeClosedAngle, _activeOpenAngle + SERVO_JIGGLE_DEG);
-                _servo.write(jiggleAngle);
-                _jiggleDone = true;
-            } else if (_jiggleDone && elapsed >= (_activeDurationMs / 3 + 70) && _currentAngle == _activeOpenAngle) {
-                _servo.write(_activeOpenAngle);
-            }
-
-            if (elapsed >= _activeDurationMs) {
-                _currentAngle = _activeOpenAngle;
+        case ServoState::HOLDING:
+            if (now - _stateStartMs >= _activeDurationMs) {
+                _currentAngle = _activeClosedAngle;
                 _servo.write(_currentAngle);
                 setState(ServoState::CLOSING);
-                _lastStepMs = now;
+                _stateStartMs = now;
             }
             break;
-        }
 
         case ServoState::CLOSING:
-            if (now - _lastStepMs >= STEP_INTERVAL_MS) {
-                _lastStepMs = now;
-                if (stepToward(_activeClosedAngle)) {
+            if (now - _stateStartMs >= SERVO_CLOSE_SETTLE_MS) {
+                ++_completedSwings;
+                if (_completedSwings < _targetSwings) {
+                    _currentAngle = _activeOpenAngle;
+                    _servo.write(_currentAngle);
+                    setState(ServoState::HOLDING);
+                    _stateStartMs = now;
+                    Serial.printf("[Servo] Swing %u/%u\n", _completedSwings + 1, _targetSwings);
+                } else {
                     setState(ServoState::IDLE);
                     _closedAtMs = now;
-                    Serial.println("[Servo] Feed cycle complete");
+                    Serial.printf("[Servo] Feed cycle complete (%u swing(s))\n", _targetSwings);
                 }
             }
             break;
     }
 }
 
-bool ServoController::triggerFeed(uint16_t durationMs, const char* source) {
-    if (!startCycle(_closedAngle, _openAngle, durationMs, false)) {
+bool ServoController::triggerFeed(uint16_t durationMs, const char* source, uint8_t swings) {
+    if (!startCycle(_closedAngle, _openAngle, durationMs, swings)) {
         Serial.println("[Servo] Busy, ignoring feed trigger");
         return false;
     }
 
-    Serial.printf("[Servo] Triggered feed (%u ms) from %s\n",
-                  _activeDurationMs, source ? source : "Unknown");
+    Serial.printf("[Servo] Triggered feed (%u ms x %u swing(s)) from %s\n",
+                  _activeDurationMs, _targetSwings, source ? source : "Unknown");
     return true;
 }
 
-bool ServoController::testSwing(int closedAngle, int openAngle, uint16_t durationMs) {
+bool ServoController::testSwing(int closedAngle, int openAngle, uint16_t durationMs, uint8_t swings) {
     int clampedClosed = constrain(closedAngle, 0, 180);
     int clampedOpen = constrain(openAngle, 0, 180);
 
-    if (!startCycle(clampedClosed, clampedOpen, durationMs, true)) {
+    if (!startCycle(clampedClosed, clampedOpen, durationMs, swings)) {
         Serial.println("[Servo] Busy, ignoring test swing");
         return false;
     }
 
-    Serial.printf("[Servo] Test swing (closed=%d, open=%d, duration=%u ms)\n",
-                  _activeClosedAngle, _activeOpenAngle, _activeDurationMs);
+    Serial.printf("[Servo] Test swing (closed=%d, open=%d, duration=%u ms x %u swing(s))\n",
+                  _activeClosedAngle, _activeOpenAngle, _activeDurationMs, _targetSwings);
     return true;
 }
 
-bool ServoController::startCycle(int closedAngle, int openAngle, uint16_t durationMs, bool snapToClosed) {
+bool ServoController::startCycle(int closedAngle, int openAngle, uint16_t durationMs, uint8_t swings) {
     if (_state != ServoState::IDLE) {
         return false;
     }
 
     _activeClosedAngle = closedAngle;
     _activeOpenAngle = openAngle;
-    if (snapToClosed) {
-        _currentAngle = _activeClosedAngle;
-    }
+
+    uint16_t effectiveDuration = (durationMs > 0) ? durationMs : _defaultDurationMs;
+    _activeDurationMs = constrain(effectiveDuration, static_cast<uint16_t>(100), static_cast<uint16_t>(10000));
+
+    uint8_t effectiveSwings = (swings > 0) ? swings : _defaultSwings;
+    _targetSwings = constrain(effectiveSwings, static_cast<uint8_t>(1), MAX_SWINGS);
+    _completedSwings = 0;
 
     if (!_servo.attached()) {
         _servo.setPeriodHertz(50);
         _servo.attach(SERVO_PIN, 500, 2400);
     }
+
+    // Fast snap to open angle to knock bridged kibble loose.
+    _currentAngle = _activeOpenAngle;
     _servo.write(_currentAngle);
-
-    uint16_t effectiveDuration = (durationMs > 0) ? durationMs : _defaultDurationMs;
-    _activeDurationMs = constrain(effectiveDuration, static_cast<uint16_t>(100), static_cast<uint16_t>(10000));
-    setState(ServoState::OPENING);
+    setState(ServoState::HOLDING);
     _stateStartMs = millis();
-    _lastStepMs = _stateStartMs;
-    _jiggleDone = false;
+    Serial.printf("[Servo] Swing 1/%u\n", _targetSwings);
     return true;
-}
-
-bool ServoController::stepToward(int targetAngle) {
-    if (_currentAngle < targetAngle) {
-        _currentAngle = min(_currentAngle + STEP_DEGREES, targetAngle);
-        _servo.write(_currentAngle);
-    } else if (_currentAngle > targetAngle) {
-        _currentAngle = max(_currentAngle - STEP_DEGREES, targetAngle);
-        _servo.write(_currentAngle);
-    }
-    return _currentAngle == targetAngle;
 }
 
 void ServoController::setState(ServoState nextState) {
@@ -167,10 +145,17 @@ uint16_t ServoController::getDefaultDurationMs() const {
     return _defaultDurationMs;
 }
 
-void ServoController::setCalibration(int closedAngle, int openAngle, uint16_t defaultDurationMs) {
+uint8_t ServoController::getDefaultSwings() const {
+    return _defaultSwings;
+}
+
+void ServoController::setCalibration(int closedAngle, int openAngle, uint16_t defaultDurationMs, uint8_t defaultSwings) {
     _closedAngle = constrain(closedAngle, 0, 180);
     _openAngle = constrain(openAngle, 0, 180);
     _defaultDurationMs = constrain(defaultDurationMs, static_cast<uint16_t>(100), static_cast<uint16_t>(10000));
+    if (defaultSwings > 0) {
+        _defaultSwings = constrain(defaultSwings, static_cast<uint8_t>(1), MAX_SWINGS);
+    }
 
     saveCalibration();
 
@@ -184,8 +169,8 @@ void ServoController::setCalibration(int closedAngle, int openAngle, uint16_t de
         _closedAtMs = millis();
     }
 
-    Serial.printf("[Servo] Calibration updated (closed=%d, open=%d, defaultMs=%u)\n",
-                  _closedAngle, _openAngle, _defaultDurationMs);
+    Serial.printf("[Servo] Calibration updated (closed=%d, open=%d, defaultMs=%u, swings=%u)\n",
+                  _closedAngle, _openAngle, _defaultDurationMs, _defaultSwings);
 }
 
 const char* ServoController::getStateString() const {
@@ -213,6 +198,11 @@ void ServoController::loadCalibration() {
         static_cast<uint16_t>(100),
         static_cast<uint16_t>(10000)
     );
+    _defaultSwings = constrain(
+        _prefs.getUChar("swings", DEFAULT_SWINGS),
+        static_cast<uint8_t>(1),
+        MAX_SWINGS
+    );
     _prefs.end();
 }
 
@@ -221,5 +211,6 @@ void ServoController::saveCalibration() {
     _prefs.putInt("closedAngle", _closedAngle);
     _prefs.putInt("openAngle", _openAngle);
     _prefs.putUShort("defaultMs", _defaultDurationMs);
+    _prefs.putUChar("swings", _defaultSwings);
     _prefs.end();
 }
