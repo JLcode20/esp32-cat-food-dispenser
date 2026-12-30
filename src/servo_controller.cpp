@@ -30,10 +30,6 @@ void ServoController::update() {
 
     switch (_state) {
         case ServoState::IDLE:
-            if (_servo.attached() && (now - _closedAtMs >= SERVO_IDLE_DETACH_MS)) {
-                _servo.detach();
-                Serial.println("[Servo] Detached PWM on idle to prevent hum/heat");
-            }
             break;
 
         case ServoState::OPENING:
@@ -118,10 +114,6 @@ bool ServoController::startCycle(int closedAngle, int openAngle, uint16_t durati
         _currentAngle = _activeClosedAngle;
     }
 
-    if (!_servo.attached()) {
-        _servo.setPeriodHertz(50);
-        _servo.attach(SERVO_PIN, 500, 2400);
-    }
     _servo.write(_currentAngle);
 
     uint16_t effectiveDuration = (durationMs > 0) ? durationMs : _defaultDurationMs;
@@ -175,10 +167,6 @@ void ServoController::setCalibration(int closedAngle, int openAngle, uint16_t de
     saveCalibration();
 
     if (_state == ServoState::IDLE) {
-        if (!_servo.attached()) {
-            _servo.setPeriodHertz(50);
-            _servo.attach(SERVO_PIN, 500, 2400);
-        }
         _currentAngle = _closedAngle;
         _servo.write(_currentAngle);
         _closedAtMs = millis();
