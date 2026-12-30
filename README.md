@@ -2,6 +2,10 @@
 
 BLE-controlled cat food dispenser firmware for the **ESP32-C3 SuperMini**, built with PlatformIO and Arduino. Drives a servo-actuated rack-and-pinion gate with scheduled feeding, anti-jam jiggle, idle PWM detach, and persistent NVS storage for schedules, timezone, and servo calibration.
 
+## Demo Video
+
+[Watch Demo Video](./VID_20261230_224427.mp4)
+
 ## Features
 
 - **BLE Control (NimBLE)**: Advertises as `CatDispenser-BLE` with read/notify telemetry and JSON command writes (MTU 512, TX power +9 dBm).
